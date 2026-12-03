@@ -1,14 +1,20 @@
 import os
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["OMP_NUM_THREADS"] = "1"
+
 import re
 import numpy as np
 import pandas as pd
 
 RAW = "data/raw/mumbai_flats.csv"
 OUT = "data/clean/listings_v1.csv"
+DUPES = "data/clean/duplicates_v1.csv"
+
+AREA_MIN, AREA_MAX = 150, 5000
+PPS_MIN, PPS_MAX = 3000, 250000
 
 
+# ---------- parsers ----------
 def first_num(x):
     """First number in a string, e.g. '1,200 sq.ft' -> 1200.0"""
     m = re.search(r"\d[\d,]*\.?\d*", str(x))
@@ -36,11 +42,13 @@ def parse_pps(x):
 
 
 def parse_age(x):
+    """'5 Year Old' -> 5. 'Ready to move' -> NaN. Implausible ages -> NaN."""
     s = str(x).lower()
     nums = [float(n) for n in re.findall(r"\d+\.?\d*", s)]
     if not nums:
         return 0.0 if ("new" in s or "under" in s) else np.nan
-    return float(np.mean(nums))
+    age = float(np.mean(nums))
+    return age if age <= 60 else np.nan
 
 
 def parse_floor(x):
@@ -58,6 +66,7 @@ def split_address(addr):
     return pd.Series([locality, city])
 
 
+# ---------- zones ----------
 ZONES = [  # checked in this order; first match wins
     ("Extended MMR", ["mira road", "bhayandar", "vasai", "virar", "nalasopara",
                       "naigaon", "dombivli", "kalyan", "ambernath", "badlapur",
@@ -67,22 +76,26 @@ ZONES = [  # checked in this order; first match wins
                      "panvel", "airoli", "ghansoli", "kopar khairane", "seawoods",
                      "ulwe", "taloja", "kamothe", "sanpada", "juinagar"]),
     ("Thane", ["thane", "ghodbunder", "kolshet", "majiwada", "kasarvadavali",
-               "vartak nagar", "naupada", "balkum", "manpada", "hiranandani estate"]),
+               "vartak nagar", "naupada", "balkum", "manpada", "hiranandani estate",]),
     ("Western Suburbs", ["bandra", "khar", "santacruz", "vile parle", "andheri",
                          "jogeshwari", "goregaon", "malad", "kandivali", "borivali",
-                         "dahisar", "juhu", "versova", "oshiwara", "lokhandwala","sakinaka", "madh", "marol", "chakala", "poisar", "charkop", "dindoshi",]),
+                         "dahisar", "juhu", "versova", "oshiwara", "lokhandwala",
+                         "sakinaka", "madh", "marol", "chakala", "poisar",
+                         "charkop", "dindoshi", "manori"]),
     ("Central/Harbour", ["kurla", "ghatkopar", "vikhroli", "kanjurmarg", "bhandup",
                          "mulund", "powai", "chembur", "govandi", "mankhurd",
                          "vidyavihar", "tilak nagar", "chunabhatti", "deonar",
-                         "trombay", "chandivali","ramabai ambedkar nagar", "anushakti nagar","asalpha",]),
+                         "trombay", "chandivali", "ramabai ambedkar nagar",
+                         "anushakti nagar", "asalpha"]),
     ("Island City", ["colaba", "cuffe parade", "nariman", "worli", "lower parel",
                      "parel", "byculla", "mahalaxmi", "tardeo", "malabar hill",
                      "grant road", "girgaon", "prabhadevi", "dadar", "mahim",
-                     "matunga", "wadala", "sion", "mazgaon", "agripada", "jacob circle", "mahalakshmi", "mumbai central",
-"madanpura", "cumballa hill", "kamathipura", "churchgate", "marine lines",
-"charni road", "nagpada", "dongri", "breach candy", "sewri", "lalbaug",
-    "currey road", "chinchpokli","gamdevi", "fort",])]
-
+                     "matunga", "wadala", "sion", "mazgaon", "agripada",
+                     "jacob circle", "mahalakshmi", "mumbai central", "madanpura",
+                     "cumballa hill", "kamathipura", "churchgate", "marine lines",
+                     "charni road", "nagpada", "dongri", "breach candy", "sewri",
+                     "lalbaug", "currey road", "chinchpokli", "gamdevi", "fort", "kalbadevi",]),
+]
 
 
 def get_zone(locality, address):
@@ -93,12 +106,11 @@ def get_zone(locality, address):
     return "Other"
 
 
+# ---------- main ----------
 def main():
     df = pd.read_csv(RAW)
     df.columns = df.columns.str.strip().str.lower()
     n0 = len(df)
-
-    
 
     out = pd.DataFrame()
     out["project_name"] = df["project_name"]
@@ -120,47 +132,61 @@ def main():
     out["brokerage"] = df["brokrage"]
     out["about_property"] = df["about_property"]
 
-    # drop rows missing the essentials, then duplicates
+    # 1. invalid carpet area -> estimate from built-up area (flagged)
+    valid = out["carpet_sqft"].between(AREA_MIN, AREA_MAX)
+    bu_ok = out["buildup_sqft"].between(AREA_MIN, 6000)
+    ratio = (out.loc[valid & bu_ok, "carpet_sqft"]
+             / out.loc[valid & bu_ok, "buildup_sqft"]).median()
+    out["carpet_estimated"] = False
+    if 0.5 < ratio < 1.0:
+        est = (~valid) & bu_ok
+        out.loc[est, "carpet_sqft"] = (out.loc[est, "buildup_sqft"] * ratio).round(0)
+        out["carpet_estimated"] = est
+        print(f"carpet/buildup ratio={ratio:.2f} | estimated rows={est.sum()}")
+    else:
+        print(f"WARNING: carpet/buildup ratio={ratio:.2f} looks wrong; "
+              "fallback NOT applied. Inspect raw carpet_area values.")
+
+    # 2. drop rows missing essentials, log duplicates, then drop them
     out = out.dropna(subset=["price", "carpet_sqft", "bhk"])
     print("after dropna:", len(out))
     out["bathrooms"] = out["bathrooms"].fillna(out["bathrooms"].median())
-    out = out.drop_duplicates(subset=["project_name", "locality", "bhk",
-                                      "carpet_sqft", "price"])
-    print("after dedupe:", len(out))
 
-    # target: price per CARPET sqft
+    dup_cols = ["project_name", "locality", "bhk", "carpet_sqft", "price"]
+    dup_mask = out.duplicated(subset=dup_cols, keep="first")
+    out[dup_mask].drop(columns=["about_property"]).to_csv(DUPES, index=False)
+    out = out[~dup_mask]
+    print("after dedupe:", len(out), f"(duplicates logged: {dup_mask.sum()})")
+
+    # 3. target: price per CARPET sqft
     out["price_per_sqft"] = (out["price"] / out["carpet_sqft"]).round(0)
     print("median(price_per_sqft / pps_listed):",
-    (out["price_per_sqft"] / out["pps_listed"]).median().round(2))   # <-- add
+          round((out["price_per_sqft"] / out["pps_listed"]).median(), 2))
 
-    # basic sanity filters (tune after looking at the plots)
-    bad_area = ~out["carpet_sqft"].between(150, 5000)
-    bad_pps = ~out["price_per_sqft"].between(3000, 250000)
-    print("bad area:", bad_area.sum(), "| bad pps:", bad_pps.sum(), "| both:", (bad_area & bad_pps).sum())
-    print(out.loc[bad_area, "carpet_sqft"].describe().round(0))
-    print(out.loc[bad_pps, "price_per_sqft"].describe().round(0))
+    # 4. sanity filters (with diagnostics)
+    bad_area = ~out["carpet_sqft"].between(AREA_MIN, AREA_MAX)
+    bad_pps = ~out["price_per_sqft"].between(PPS_MIN, PPS_MAX)
+    print("bad area:", bad_area.sum(), "| bad pps:", bad_pps.sum(),
+          "| both:", (bad_area & bad_pps).sum())
     before = len(out)
-    out = out[out["carpet_sqft"].between(150, 5000)
-              & out["price_per_sqft"].between(3000, 250000)]
-    print(f"Rows: raw={n0}, after cleaning={len(out)}, outliers removed={before - len(out)}")
+    out = out[~bad_area & ~bad_pps]
+    print(f"Rows: raw={n0}, after cleaning={len(out)}, "
+          f"outliers removed={before - len(out)}")
 
     out.to_csv(OUT, index=False)
     print(f"Saved {OUT}  shape={out.shape}\n")
-    print(out[["price", "carpet_sqft", "price_per_sqft", "age_years"]].describe().round(0))
-    print("\nZones:\n", out["zone"].value_counts())
+
+    # 5. summaries
+    print(out[["price", "carpet_sqft", "price_per_sqft", "age_years"]]
+          .describe().round(0))
+    zc = out["zone"].value_counts()
+    print("\nZones:\n", zc)
+    print("Low-data zones (<100 rows):", zc[zc < 100].index.tolist())
     print("\nTop localities:\n", out["locality"].value_counts().head(15))
     print("\nUnmapped ('Other') localities:\n",
           out.loc[out["zone"] == "Other", "locality"].value_counts().head(15))
-    out = out.dropna(subset=["price", "carpet_sqft", "bhk"])
-    print("after dropna:", len(out))          # <-- add
-    out["bathrooms"] = out["bathrooms"].fillna(out["bathrooms"].median())
-    out = out.drop_duplicates(subset=["project_name", "locality", "bhk",
-                                      "carpet_sqft", "price"])
-    print("after dedupe:", len(out))          # <-- add
-
-    
+    print("\nEstimated carpet rows kept:", int(out["carpet_estimated"].sum()))
 
 
 if __name__ == "__main__":
     main()
-    

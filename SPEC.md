@@ -21,8 +21,11 @@ OpenCV, imagehash, Folium
 
 ## Zones
 
-Island city, Western suburbs, Central/Harbour, Thane, Navi Mumbai,
-Extended MMR (Mira-Bhayandar, Vasai-Virar, Dombivli)
+## Zones (v1 data coverage)
+
+Well covered: Western Suburbs, Central/Harbour, Extended MMR, Island City
+Low data: Thane (about 65 rows). Show "insufficient data" instead of a price range.
+Out of scope until a second dataset is added: Navi Mumbai (1 row)
 
 ## Core schema (listings)
 
