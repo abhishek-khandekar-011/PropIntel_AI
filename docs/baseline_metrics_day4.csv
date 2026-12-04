@@ -1,0 +1,9 @@
+model,subset,MAE_Rs_per_sqft,MAPE_%,within15_%,R2_log
+1 Global median,all,13069,59.6,26.9,-0.005
+1 Global median,real carpet only,10081,55.9,31.0,-0.049
+2 Locality median,all,6314,19.0,51.8,0.824
+2 Locality median,real carpet only,5051,17.4,56.1,0.815
+3 Ridge,all,5459,16.6,58.9,0.869
+3 Ridge,real carpet only,4341,15.2,63.2,0.861
+4 Random Forest,all,5313,15.9,59.2,0.877
+4 Random Forest,real carpet only,4226,14.5,62.9,0.872
