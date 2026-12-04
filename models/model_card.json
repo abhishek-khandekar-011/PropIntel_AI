@@ -1,0 +1,30 @@
+{
+  "version": "v1",
+  "model": "XGBoost",
+  "trained_on": "2026-12-04",
+  "rows": 8709,
+  "q_levels": [
+    0.1,
+    0.9
+  ],
+  "quantiles": {
+    "known": {
+      "low": -0.20810142586941147,
+      "high": 0.21174375501107365,
+      "n": 5825
+    },
+    "rare": {
+      "low": -0.32768259956782475,
+      "high": 0.26687008562742986,
+      "n": 205
+    }
+  },
+  "cv_real_carpet": {
+    "model": "XGBoost",
+    "subset": "real carpet only",
+    "MAE_Rs_per_sqft": 3964,
+    "MAPE_%": 14.0,
+    "within15_%": 64.5,
+    "R2_log": 0.884
+  }
+}

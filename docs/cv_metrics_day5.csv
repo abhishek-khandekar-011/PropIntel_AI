@@ -1,0 +1,7 @@
+model,subset,MAE_Rs_per_sqft,MAPE_%,within15_%,R2_log
+Ridge,all,5270,17.1,57.7,0.852
+Ridge,real carpet only,4385,15.8,60.8,0.855
+Random Forest,all,5002,15.8,60.8,0.87
+Random Forest,real carpet only,4102,14.4,64.5,0.876
+XGBoost,all,4831,15.5,61.2,0.879
+XGBoost,real carpet only,3964,14.0,64.5,0.884
