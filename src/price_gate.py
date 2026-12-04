@@ -43,3 +43,14 @@ def evaluate(bundle, listing, asking_price):
         advice = f"Within range, {delta:+d}% vs the model estimate"
     return {**est, "verdict": verdict, "asking_price_cr": round(asking_price / 1e7, 2),
             "asking_pps": round(pps), "vs_fair_pct": delta, "advice": advice}
+
+def decide_status(gate, duplicate_id=None):
+    """Returns (status, reason). Statuses: live, rejected, pending_review."""
+    verdict = gate["verdict"]
+    if verdict == "OVERPRICED":
+        return "rejected", gate["advice"]
+    if duplicate_id:
+        return "pending_review", f"Possible duplicate of listing #{duplicate_id}"
+    if verdict == "OK":
+        return "live", gate["advice"]
+    return "pending_review", gate["advice"]   # REVIEW or INSUFFICIENT_DATA

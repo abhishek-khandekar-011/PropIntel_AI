@@ -6,3 +6,4 @@ data/raw/
 models/*.pkl
 .env
 .pytest_cache/
+*.db
